@@ -490,7 +490,9 @@ def sdk_run(options: ClaudeAgentOptions, *, input: str, timeout: int | None,
             finally:
                 tg.cancel_scope.cancel()
 
+    proc._wait_if_frozen()
     anyio.run(main)
+    proc._wait_if_frozen()  # killed by the disk guard: the run's end means nothing
     if timed_out:
         return proc.Result(proc.TIMEOUT_CODE, "\n".join(lines), f"timed out after {timeout}s")
     return proc.Result(code, "\n".join(lines), "\n".join(errs))

@@ -13,6 +13,15 @@ from pathlib import Path
 
 TIMEOUT_CODE = 124
 
+# Set by the disk guard's abort (diskguard.Guard.abort): from then on a job thread that tries to
+# start a command blocks until the process exits, so none acts on a killed command's result.
+FROZEN = threading.Event()
+
+
+def _wait_if_frozen() -> None:
+    if FROZEN.is_set():
+        threading.Event().wait()
+
 
 @dataclass
 class Result:
@@ -52,7 +61,10 @@ def resolve(cmd, env, shell: bool):
 
 
 def run(cmd, cwd: Path | None = None, *, input: str | None = None, env=None,
-        timeout: int | None = None, check: bool = True, shell: bool = False) -> Result:
+        timeout: int | None = None, check: bool = True, shell: bool = False,
+        unfrozen: bool = False) -> Result:
+    if not unfrozen:
+        _wait_if_frozen()
     # Not subprocess.run: on timeout it kills only the direct child (the shell, with shell=True)
     # and then waits for the output pipes, which grandchildren such as cargo-mutants hold open,
     # so the timeout never took effect (a 30 min mutation cap ran past 49 min). Kill the tree.
@@ -69,6 +81,8 @@ def run(cmd, cwd: Path | None = None, *, input: str | None = None, env=None,
         kill_tree(p)
         out, _ = p.communicate()
         r = Result(TIMEOUT_CODE, out or "", f"timed out after {timeout}s")
+    if not unfrozen:
+        _wait_if_frozen()  # killed by the guard: its result means nothing
     if check and not r.ok:
         raise CommandError(cmd, r)
     return r
@@ -79,6 +93,7 @@ class Background:
 
     def __init__(self, cmd, cwd: Path | None = None, *, env=None, timeout: int | None = None,
                  shell: bool = False):
+        _wait_if_frozen()
         self.p = subprocess.Popen(
             resolve(cmd, env, shell), cwd=cwd, env=env, shell=shell, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", start_new_session=os.name != "nt")
@@ -98,6 +113,7 @@ class Background:
     def result(self) -> Result:
         """Waits for the command to finish (or time out) and returns its result."""
         self._thread.join()
+        _wait_if_frozen()
         assert self._result is not None
         return self._result
 

@@ -468,6 +468,20 @@ def test_stop_file_drains_running_jobs_then_exits(pl):
     assert not p.stop_file.exists() and not p.pid_file.exists()
 
 
+def test_a_disk_hold_starts_nothing_and_frees_idle_slots(pl):
+    p, gh = pl
+    task_issue(gh, "c/1.1", S.PENDING_IMPLEMENTATION)
+    capped = []
+    p.cap_cache = lambda: capped.append(1)
+    p.guard.hold = "C: has 20 GB free, under disk_hold_gb 25"
+    p.tick()
+    p.schedule()
+    assert p.started == [] and capped == [1]
+    p.guard.hold = None
+    p.schedule()
+    assert p.started and p.started[0][1] == "c/1.1"
+
+
 def test_stop_sent_during_preflight_starts_nothing(pl):
     p, gh = pl
     task_issue(gh, "c/1.1", S.PENDING_IMPLEMENTATION)

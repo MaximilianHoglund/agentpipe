@@ -82,6 +82,17 @@ class Target:
     # together. Over it, the dispatcher deletes idle slots' dirs, largest first, down to 3/4
     # of the cap; a deleted slot rebuilds from scratch. 0 means no cap.
     cache_max_gb: float = 0.0
+    # Hard disk bounds, checked every 30 s on their own thread (see diskguard.py; 0 turns each
+    # off). Headroom is the least free space over work_dir and `disk_paths` (plus the room left
+    # inside `vhdx`, the WSL disk file, for the extra paths). Under `disk_hold_gb`, or with the
+    # cache over `cache_max_gb` while running jobs hold it, nothing new starts. Under
+    # `disk_abort_gb`, or with the cache over `cache_abort_gb`, every running job is killed, the
+    # slot build dirs deleted and the dispatcher exits; work resumes on the next start.
+    disk_paths: list[str] = field(default_factory=list)
+    vhdx: str = ""
+    disk_hold_gb: float = 0.0
+    disk_abort_gb: float = 0.0
+    cache_abort_gb: float = 0.0
     # Milestone releases: when every change of the next milestone is done on `base`,
     # merge it into `release_branch`, tag it and publish a GitHub release.
     release_branch: str = ""
@@ -290,6 +301,11 @@ def load(path: Path) -> Config:
             env={k: str(v) for k, v in t.get("env", {}).items()},
             clean_workspace_crates=bool(t.get("clean_workspace_crates", False)),
             cache_max_gb=float(t.get("cache_max_gb", 0)),
+            disk_paths=[str(p) for p in t.get("disk_paths", [])],
+            vhdx=str(t.get("vhdx", "")),
+            disk_hold_gb=float(t.get("disk_hold_gb", 0)),
+            disk_abort_gb=float(t.get("disk_abort_gb", 0)),
+            cache_abort_gb=float(t.get("cache_abort_gb", 0)),
             release_branch=t.get("release_branch", ""),
             cut_releases=bool(t.get("cut_releases", True)),
             milestones=[Milestone(m["tag"], m.get("title", m["tag"]), list(m["changes"]),

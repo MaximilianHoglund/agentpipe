@@ -21,7 +21,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from agentpipe import handoff, milestones, proc, review, service, syncplan
+from agentpipe import diskguard, handoff, milestones, proc, review, service, syncplan
 from agentpipe.claude import CAPPED, MAX_TURNS, Claude, ClaudeResult, guard_env
 from agentpipe.config import Agent, Config, Milestone, Target
 from agentpipe import conflicts
@@ -392,6 +392,9 @@ class Pipeline:
         # Loop steps that raised, by step ("tick", "sync", "plan"): logged once, not every tick.
         self.errors: dict[str, dict] = {}
         self.plan_failed: tuple[str, float, str] | None = None  # (fingerprint, when, error)
+        # The hard disk bound (diskguard.py): its thread starts with run_forever.
+        self.guard = diskguard.Guard(lambda: self.t, self.cache_gb, lambda: bool(self.busy_slots()),
+                                     self.log, exit_fn=self.abort_exit, spare=self.spared_pids)
 
     # Settings read once at startup; changing them in the file still needs a restart.
     RESTART_ONLY = ("claude_bin", "gh_bin", "agent_timeout", "mcp_servers")
@@ -1369,6 +1372,10 @@ class Pipeline:
         self.reap()
         if self.stopping:
             return
+        if self.guard.hold:
+            # Disk short: start nothing (a merge or gate builds too); free what idle slots hold.
+            self.cap_cache()
+            return
         self.refresh_foreign()
         self.reload_config()
         try:
@@ -1413,7 +1420,7 @@ class Pipeline:
                         and not self.exclusive_on):
                     self.check_milestones()
                 if (self.t.dev_gate and not self.taken(DEV_GATE_KEY) and not self.restart_for and not self.stopping
-                        and not self.exclusive_on):
+                        and not self.exclusive_on and not self.guard.hold):
                     self.check_dev_gate()
                 self.cap_cache()
         self.schedule(**off)
@@ -1460,10 +1467,8 @@ class Pipeline:
         for d in target.iterdir() if target.is_dir() else ():
             if d.is_dir() and d.name not in busy:
                 self.prune_checkout_scratch(d.name)
-        dirs = [d for root in ("target", "tmp") if (self.t.work_dir / root).is_dir()
-                for d in (self.t.work_dir / root).iterdir() if d.is_dir()]
-        seen: set[int] = set()
-        sizes = {d: dir_bytes(d, seen) for d in dirs}
+        sizes = self.cache_sizes()
+        dirs = list(sizes)
         total, cap = sum(sizes.values()), self.t.cache_max_gb * 2**30
         if total <= cap:
             self.cache_over_logged = False
@@ -1487,6 +1492,30 @@ class Pipeline:
             self.cache_over_logged = True
             self.log(f"build cache at about {total / 2**30:.1f} GB, over {self.t.cache_max_gb:g} GB, "
                      "but busy slots hold the rest; logged again once something is deleted")
+
+    def cache_sizes(self) -> dict[Path, int]:
+        """Bytes in each slot's build and temp dir (work_dir/target/*, work_dir/tmp/*)."""
+        dirs = [d for root in ("target", "tmp") if (self.t.work_dir / root).is_dir()
+                for d in (self.t.work_dir / root).iterdir() if d.is_dir()]
+        seen: set[int] = set()
+        return {d: dir_bytes(d, seen) for d in dirs}
+
+    def cache_gb(self) -> float:
+        return sum(self.cache_sizes().values()) / 2**30
+
+    def spared_pids(self) -> set[int]:
+        """Dispatchers started below this one (the successor of a handoff): a disk abort here
+        must not kill them."""
+        pid = service.running_pid(self.t.work_dir) if self.handing_off else None
+        return {pid} if pid and pid != os.getpid() else set()
+
+    def abort_exit(self, code: int) -> None:
+        """The disk guard's exit: no drain, no `stopped` file (a watchdog may restart it)."""
+        if not self.handing_off:
+            self.pid_file.unlink(missing_ok=True)
+        else:
+            handoff.remove(self.t.work_dir, os.getpid())
+        os._exit(code)
 
     def check_environment(self) -> None:
         """Run preflight at start, then once per sync interval while it fails."""
@@ -1553,7 +1582,7 @@ class Pipeline:
 
         Without ``agents`` (a usage pause) no implement, revise or review job starts; merges and
         the label housekeeping here use no tokens and go on."""
-        if not self.env_ok or self.stop_arrived():
+        if not self.env_ok or self.stop_arrived() or self.guard.hold:
             return
         # Read the handoff files again here, not only at the top of tick: a preflight or sync
         # in between can take minutes, and work an old dispatcher finished meanwhile must not
@@ -2209,6 +2238,7 @@ class Pipeline:
         if not once:
             threading.Thread(target=self.refresh_awaiting_forever, args=(counted,),
                              name="awaiting", daemon=True).start()
+            self.guard.start()
         try:
             while True:
                 if self.handing_off and service.running_pid(self.t.work_dir) is None:
@@ -2267,6 +2297,7 @@ class Pipeline:
             raise
         finally:
             counted.set()
+            self.guard.stop()
             if self.handing_off:
                 # The stop file and pid file belong to the new dispatcher now.
                 handoff.remove(self.t.work_dir, os.getpid())
