@@ -154,7 +154,7 @@ class Guard:
         r = self.last = self.read()
         why = None
         if t.disk_abort_gb > 0 and r.headroom_gb is not None and r.headroom_gb < t.disk_abort_gb:
-            why = f"{r.where} has {r.headroom_gb:.1f} GB free, under disk_abort_gb {t.disk_abort_gb:g}"
+            why = f"{r.where} has {r.headroom_gb:.1f} GB headroom, under disk_abort_gb {t.disk_abort_gb:g}"
         elif t.cache_abort_gb > 0 and r.cache_gb is not None and r.cache_gb > t.cache_abort_gb:
             why = f"build cache at {r.cache_gb:.1f} GB, over cache_abort_gb {t.cache_abort_gb:g}"
         if why and self.busy():
@@ -162,7 +162,7 @@ class Guard:
         hold = None
         line = t.disk_hold_gb + (HOLD_MARGIN_GB if self.hold else 0)
         if t.disk_hold_gb > 0 and r.headroom_gb is not None and r.headroom_gb < line:
-            hold = f"{r.where} has {r.headroom_gb:.1f} GB free, under disk_hold_gb {t.disk_hold_gb:g}"
+            hold = f"{r.where} has {r.headroom_gb:.1f} GB headroom, under disk_hold_gb {t.disk_hold_gb:g}"
         elif t.cache_max_gb > 0 and r.cache_gb is not None and r.cache_gb > t.cache_max_gb and self.busy():
             hold = (f"build cache at {r.cache_gb:.1f} GB, over cache_max_gb {t.cache_max_gb:g}, "
                     "held by running jobs")
@@ -171,7 +171,7 @@ class Guard:
         if hold and not self.hold:
             self.log(f"disk hold: starting nothing new; running jobs go on ({hold})")
         elif self.hold and not hold:
-            self.log("disk hold lifted: " + (f"{r.where} has {r.headroom_gb:.1f} GB free"
+            self.log("disk hold lifted: " + (f"{r.where} has {r.headroom_gb:.1f} GB headroom"
                                              if r.headroom_gb is not None else "cache back under its cap"))
         self.hold = hold
 
@@ -191,7 +191,7 @@ class Guard:
                     freed += 1
         h = headroom(self.t.work_dir, self.t.disk_paths, self.t.vhdx)
         self.log(f"DISK ABORT: killed {n} process(es), cleared {freed:.0f} slot build dir(s)"
-                 + (f"; {h[1]} now has {h[0]:.1f} GB free" if h else "")
+                 + (f"; {h[1]} now has {h[0]:.1f} GB headroom" if h else "")
                  + "; exiting. Work resumes from state.json on the next start")
         try:
             (self.t.work_dir / ABORT_FILE).write_text(f"{time.strftime('%F %T')} {why}\n", encoding="utf-8")

@@ -383,7 +383,9 @@ disk_paths = ["/mnt/c"]
 vhdx = "/mnt/c/Users/Max/AppData/Local/wsl/{35ad4881-1da3-4415-a0d5-7da2ee2ca27c}/ext4.vhdx"
 disk_hold_gb = 25
 disk_abort_gb = 14
-cache_abort_gb = 30
+# 30 -> 45 on 2026-11-29: a normal 1+1 run with the full gate reached 32 GB in 30 min and was
+# aborted. The headroom line above is what protects C:; this one only catches a runaway cache.
+cache_abort_gb = 45
 # DISPLAY: the windowed Godot tests draw on Xvfb :99 (software Vulkan), which preflight starts
 # with ~/bin/ensure-xvfb.sh; WSLg's display restarted under the tests' load and hung them
 # (2026-11-09). WAYLAND_DISPLAY is blanked so Godot doesn't pick WSLg's Wayland.
