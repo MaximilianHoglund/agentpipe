@@ -333,16 +333,16 @@ changes = ["balance-and-content"]
 
 [machines.desktop]
 hostnames = ["Amiariel"]
-# arpg runs here from 2026-11-28 (Max); earlier stint 11-25 to 11-26.
-targets = ["arpg"]
+# arpg ran here 11-25 to 11-26 and 11-28 to 11-29; on the laptop again from 2026-11-29 (Max).
+targets = []
 
 # The laptop runs agentpipe inside WSL2 Ubuntu-24.04: Smart App Control blocks unsigned
 # native binaries (rustc), so Windows-side builds don't work there. 12 threads, 12 GB for WSL.
 [machines.laptop]
 hostnames = ["DESKTOP-AJ9U89K"]
-# arpg ran here 11-14 to 11-25 and 11-26 (stopped by the disk outage); moved to the desktop
-# 2026-11-28 (Max). riftbound and dota run nowhere until listed again.
-targets = []
+# arpg runs here again from 2026-11-29 (Max), now under the disk guard (diskguard.py); it had
+# it 11-14 to 11-25 and 11-26. riftbound and dota run nowhere until listed again.
+targets = ["arpg"]
 claude_bin = "~/.local/bin/claude"
 gh_bin = "~/.local/bin/gh"
 work_root = "~/pipeline-work"
