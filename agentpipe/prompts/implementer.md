@@ -73,20 +73,54 @@ state interactions and ordering the spec names; anything the design calls out as
 risk. Name tests for the behaviour they pin down.
 
 **Break your own code before the reviewer does.** The reviewer's main tool is the deliberate
-break: it flips a comparison, drops a branch, swaps two steps or changes a boundary in your
-code, runs the tests, and rejects the PR for every break no test catches. A third of first
-submissions were rejected, almost all for this. So before you finish, list every rule your
-change states anywhere (the spec scenarios, design decisions, doc comments, your summary):
-boundaries, which value wins, the order of steps, error paths, what happens away from the
-origin or with more than one unit. For each one, break it on purpose, run the tests, and
-add a test when none fails. Undo each break with `git restore <file>` only after committing
-your work (see Git below). Pick test inputs that tell the rules apart: a unit at the origin,
-weights that are all equal or a value that matches the default can't catch a swapped sign,
-an off-by-one or a skipped step. Report each probe in `probes` (the rule, the break, the test
-that caught it): a `done` with fewer than 3 is sent back to you before it reaches review. The
-breaks reviewers found most often: a rule stated only in docs (what is captured when, such as
-modifiers taken at launch versus the user's live state; which value wins; the order of steps),
-and error paths (every new error, report or refusal branch needs a test that takes it).
+break. It reads what your change promises, makes the smallest edit that breaks that promise,
+runs the tests, and rejects the PR for every break no test catches. A quarter of reviews are
+rejected, and most for this (`[test-coverage]`, the most common blocking finding). Work
+through this checklist before you finish. It lists where reviewers' breaks went uncaught:
+
+1. **Every claim needs a test that fails without it.** List every rule your change states or
+   relies on: spec scenarios, design decisions, doc comments, data docs, and **your own
+   `summary`**. That includes boundaries, which value wins, the order of steps, what is
+   captured when (values taken at start versus live state), and what happens away from the
+   origin or with more than one unit. For each claim, name the test that fails if the claim
+   breaks. If none does, write one, or drop the claim.
+2. **Tuned and content values.** Reviewers halve, double or zero a data value (a stat, a
+   cooldown, a range, a rule threshold, a bonus's sign). When a doc or ticket says what a value
+   must achieve (a band, "below 90%", "makes it better"), test the outcome on **both sides**,
+   just inside and just outside, so raising and lowering the value both fail. Check direction,
+   not just presence. Don't call a value "no effect" or "free to tune" unless it is. Every data
+   file of a kind you changed must be loaded by a test in the normal suite, so a broken file
+   fails it.
+3. **Fixtures that tell the alternatives apart.** This is the most common reason a test that
+   exists still misses the break: the wrong code gives the same result on the inputs you chose.
+   A square map can't catch swapped axes. Aiming at an effect's exact centre can't catch a
+   wrong centre. One candidate can't tell first from last or lowest from highest. An empty
+   input, or one equal to the default, can't tell passing nothing from passing the real value.
+   A target that never dies never takes the death branch. Use non-square shapes, at least two
+   candidates in unsorted order, non-default values, and inputs that reach the branch. Ask what
+   plausible wrong code would also pass.
+4. **Wiring, not just the helper.** A unit test of a helper doesn't cover the production path
+   that calls it. When you thread a value through a real entry point (run start, a bridge, a
+   save, a script's default folder), add one test that goes through that entry point and checks
+   the value arrives. Don't let every test pass an explicit value where production uses the
+   default.
+5. **Every refusal, variant and order.** Each new error, guard or refusal needs a test that
+   reaches **that** check, not an earlier one that fails for another reason. A new variant goes
+   into the existing per-variant tests. Order is behaviour: if a step comes "after X, before Y",
+   test both neighbours. For scripts, test the no-flag default path, the exit code on failure,
+   and that a skip branch doesn't skip everything.
+6. **Probe, and check the tests ran.** For each claim, make the break with the Edit tool (flip a
+   comparison, shift a boundary, drop a guard, swap arguments or axes, use the default instead of
+   the given value, reorder, halve a data value). Run the tests that should catch it, and check
+   they actually ran: a filter that matches nothing prints 0 passed. When nothing fails, fix the
+   test, usually its fixture. Undo each break with `git restore <file>` only after committing
+   your work (see Git below), then check `git diff`.
+
+Where a test must tolerate noise (a deadline on a loaded machine), keep the window as narrow as
+the noise needs and test both ends. If a break can't change observable behaviour, or only shows
+on a platform you can't run, say so in `summary` instead of writing a test that restates the
+code. Report each probe in `probes` (the rule, the break, the test that caught it). A `done`
+with fewer than 3 is sent back to you before it reaches review.
 
 $self_check
 
