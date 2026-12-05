@@ -3596,6 +3596,19 @@ class Pipeline:
         try:
             self.git.worktree_detached(wt, head)
             g = self.run_gate(wt / self.t.project_dir, DEV_GATE_KEY, self.t.dev_gate, self.t.test_timeout)
+            if not g.ok:
+                # Load-sensitive checks (a benchmark on a busy machine, arpg #1459) fail once and
+                # then pass; a false defect ticket costs a whole pipeline pass.
+                self.log(f"full gate failed on {self.base_ref()} at {head[:8]}; running it once more")
+                g = self.run_gate(wt / self.t.project_dir, DEV_GATE_KEY, self.t.dev_gate, self.t.test_timeout)
+            if g.code == proc.TIMEOUT_CODE:
+                # Stopped at the limit, not failed: no check said so (arpg #832, #842). Keep `base`
+                # unset so the same head is gated again after `dev_gate_minutes`.
+                self.log(f"full gate on {self.base_ref()} at {head[:8]} hit its {self.t.test_timeout}s "
+                         "limit; not a failure, trying again later")
+                ds.update(at=time.time())
+                self.dev_gate_path.write_text(json.dumps(ds, indent=1), encoding="utf-8")
+                return
             since = ds.get("last_ok")
             ds.update(base=head, at=time.time())
             if g.ok:

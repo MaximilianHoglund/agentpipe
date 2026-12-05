@@ -1836,6 +1836,41 @@ def test_a_failing_dev_gate_files_one_approved_front_ticket_then_comments_on_it(
     assert json.loads(p.dev_gate_path.read_text())["last_ok"] == "base3"
 
 
+def test_a_dev_gate_that_fails_once_then_passes_files_nothing(pl):
+    p, gh = pl
+    p.t.dev_gate = "check -Full"
+    p.git = _DevGit()
+    p.dev_gate_path.parent.mkdir(parents=True, exist_ok=True)
+    p.dev_gate_path.write_text('{"last_ok": "base0"}')
+    results = iter([proc_mod.Result(1, "benchmark over budget", ""), proc_mod.Result(0, "", "")])
+    p.run_gate = lambda cwd, slot, cmd, timeout: next(results)
+    p.job_dev_gate("base1")
+    assert not gh.issues
+    assert json.loads(p.dev_gate_path.read_text())["last_ok"] == "base1"
+
+
+def test_a_dev_gate_stopped_at_its_limit_files_nothing_and_runs_again_later(pl):
+    p, gh = pl
+    p.t.dev_gate = "check -Full"
+    p.git = _DevGit()
+    p.dev_gate_path.parent.mkdir(parents=True, exist_ok=True)
+    p.dev_gate_path.write_text('{"base": "base0", "last_ok": "base0"}')
+    runs = []
+    p.run_gate = lambda cwd, slot, cmd, timeout: runs.append(1) or proc_mod.Result(
+        proc_mod.TIMEOUT_CODE, "tests ...", "timed out after 3600s")
+    p.job_dev_gate("base1")
+    assert len(runs) == 2 and not gh.issues
+    ds = json.loads(p.dev_gate_path.read_text())
+    assert ds["base"] == "base0" and ds["last_ok"] == "base0" and ds["at"] > 0
+    # Not marked as run: once the interval passes, the same head is gated again.
+    p.current_base = lambda: "base1"
+    p.pool.submit = lambda fn, *a: _NotDone()
+    ds["at"] = 0
+    p.dev_gate_path.write_text(json.dumps(ds))
+    p.check_dev_gate()
+    assert p.jobs["devgate"].kind == "dev gate"
+
+
 def test_a_priority_entry_can_name_a_change_and_a_ticket_that_writes_it(pl):
     from agentpipe import milestones
     from agentpipe.tasks import Task
