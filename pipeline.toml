@@ -388,7 +388,10 @@ front_implementers = 0
 # 30 -> 15 on 2026-11-14 night (Max): at 2+1 the cache still reached 43 GB and filled C: in ~45 min.
 # 15 -> 30 on 2026-12-05 with 2+1: at 15 the busy slots alone (the full gate's ~22 GB) held new
 # jobs back, so a second slot would rarely start. C: headroom (disk_hold_gb) is the real bound.
-cache_max_gb = 30
+# 30 -> 45 on 2026-12-06 00:45 for the shared-pool trial: at 30 a second engine job, a review and
+# the full gate (~22 GB) hit the cap and held new jobs (00:32). C: had 84 GB free; disk_hold_gb
+# and the abort lines below still bound it.
+cache_max_gb = 45
 # The bound that matters is C:, which holds the WSL disk file; the room left inside that file
 # counts too, since WSL fills it before the file grows. At ~2 GB/min (the 11-26 outage) a 30 s
 # check overshoots by about 1 GB. The abort line sits above the watchdog's 10 GB.
