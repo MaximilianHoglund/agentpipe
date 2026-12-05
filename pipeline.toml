@@ -378,8 +378,11 @@ repo_root = "~/arpg-manager"
 # was ~21 on 12 threads at 1+1.
 max_implementers = 2
 max_reviewers = 1
-# One slot per track (the arpg target's 2 would leave the engine none).
-front_implementers = 1
+# One slot per track (the arpg target's 2 would leave the engine none) until 2026-12-06 00:20.
+# Then 0, one shared pool, as a one-day trial (Max): the front queue was empty, so its slot idled
+# while 57 engine tasks waited. CPU was already saturated (load 25-39 on 12 threads with one engine
+# job), so the gain is overlap of agent time with builds. Compare merges per day on 12-07.
+front_implementers = 0
 # The laptop's C: holds the WSL disk, which never shrinks. 30 GB (40 until 2026-11-10) leaves C:
 # about 27 GB free overnight; at 40 it neared the overnight watchdog's low-disk line.
 # 30 -> 15 on 2026-11-14 night (Max): at 2+1 the cache still reached 43 GB and filled C: in ~45 min.
