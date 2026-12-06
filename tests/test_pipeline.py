@@ -1849,6 +1849,87 @@ def test_a_dev_gate_that_fails_once_then_passes_files_nothing(pl):
     assert json.loads(p.dev_gate_path.read_text())["last_ok"] == "base1"
 
 
+class _Fut:
+    def __init__(self, done=False):
+        self.is_done = done
+
+    def done(self):
+        return self.is_done
+
+
+def _quiet_gate(p, monkeypatch, quiet_result):
+    """A dev gate whose benchmark fails twice under load, beside one running implementer job;
+    the job ends while the gate waits. Returns the calls the quiet rerun saw."""
+    from agentpipe import pipeline as pipeline_mod
+    p.t.dev_gate, p.t.dev_gate_note = "check -Full", "Draw fixed runs."
+    p.t.dev_gate_quiet, p.t.dev_gate_quiet_when = "check -Steps benchmark", "check failed: benchmark"
+    p.git = _DevGit()
+    p.dev_gate_path.parent.mkdir(parents=True, exist_ok=True)
+    p.dev_gate_path.write_text('{"last_ok": "base0"}')
+    p.run_gate = lambda cwd, slot, cmd, timeout: proc_mod.Result(1, "large packs 2.16s", "check failed: benchmark")
+    other = _Fut()
+    p.jobs["c/1.1"] = type("J", (), {"future": other})()
+    seen = []
+
+    def sleep(_):
+        seen.append(("waited", p.quiet_hold))
+        other.is_done = True
+    monkeypatch.setattr(pipeline_mod.time, "sleep", sleep)
+    monkeypatch.setattr(pipeline_mod, "QUIET_POLL_SECONDS", 0)
+
+    def run(cmd, cwd, **kw):
+        seen.append(("ran", cmd, other.is_done, p.quiet_hold))
+        return quiet_result
+    monkeypatch.setattr(proc_mod, "run", run)
+    return seen
+
+
+def test_a_benchmark_that_fails_only_under_load_is_rerun_alone_and_files_nothing(pl, monkeypatch):
+    p, gh = pl
+    seen = _quiet_gate(p, monkeypatch, proc_mod.Result(0, "within the budget", ""))
+    p.job_dev_gate("base1")
+    assert seen == [("waited", True), ("ran", "check -Steps benchmark", True, True)]
+    assert not gh.issues and not p.quiet_hold
+    assert json.loads(p.dev_gate_path.read_text())["last_ok"] == "base1"
+
+
+def test_a_benchmark_that_fails_alone_too_files_an_engine_slowdown_ticket(pl, monkeypatch):
+    p, gh = pl
+    _quiet_gate(p, monkeypatch, proc_mod.Result(1, "large packs 2.40s on a quiet machine", ""))
+    p.job_dev_gate("base1")
+    n = json.loads(p.dev_gate_path.read_text())["ticket"]
+    body = gh.issues[n]["body"]
+    assert "real slowdown" in body and "2.40s on a quiet machine" in body and "monsters wait" in body
+    assert "adapt the front" not in body and "Draw fixed runs." not in body
+    assert p.state.task(f"ticket/{n}")["track"] == "engine" and not p.quiet_hold
+
+
+def test_a_failure_before_the_benchmark_is_not_rerun_alone(pl, monkeypatch):
+    p, gh = pl
+    seen = _quiet_gate(p, monkeypatch, proc_mod.Result(0, "", ""))
+    p.run_gate = lambda cwd, slot, cmd, timeout: proc_mod.Result(1, "godot_project failed", "check failed: tests")
+    p.job_dev_gate("base1")
+    assert seen == [] and not p.quiet_hold
+    n = json.loads(p.dev_gate_path.read_text())["ticket"]
+    assert "adapt the front" in gh.issues[n]["body"]
+
+
+def test_a_stopping_dispatcher_leaves_the_quiet_rerun_for_later(pl, monkeypatch):
+    p, gh = pl
+    seen = _quiet_gate(p, monkeypatch, proc_mod.Result(0, "", ""))
+    p.stopping = True
+    p.job_dev_gate("base1")
+    assert seen == [] and not gh.issues and not p.quiet_hold
+    assert "base" not in json.loads(p.dev_gate_path.read_text())
+
+
+def test_nothing_starts_while_the_dev_gate_waits_for_a_quiet_machine(pl):
+    p, gh = pl
+    p.quiet_hold = True
+    p.reload_config = lambda: (_ for _ in ()).throw(AssertionError("tick went past the hold"))
+    p.tick()
+
+
 def test_a_dev_gate_stopped_at_its_limit_files_nothing_and_runs_again_later(pl):
     p, gh = pl
     p.t.dev_gate = "check -Full"

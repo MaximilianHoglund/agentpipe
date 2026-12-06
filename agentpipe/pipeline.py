@@ -42,6 +42,7 @@ LIGHT_RUNS = {"conflict", "cleanup"}
 RELEASE_KEY = "milestone"  # job key and slot of the milestone release job
 DEV_GATE_KEY = "devgate"  # job key, slot and worktree of the full gate on the base branch
 DEV_GATE_TITLE = "The full gate fails on the base branch"
+QUIET_POLL_SECONDS = 30  # how often the dev gate looks whether the machine has gone quiet
 # A filed exclusive ticket GitHub still doesn't list after this long is looked up directly.
 EXCLUSIVE_UNLISTED_SECONDS = 900
 MUTATION_FIXES = 2  # implementer runs on missed mutants before the PR goes to review anyway
@@ -360,6 +361,8 @@ class Pipeline:
         self.exclusive_on = bool(target.exclusive)
         self.released_tags: set[str] | None = None  # origin's tags, as the last release check read them
         self.exclusive_state: tuple | None = None  # what was last logged about the hold
+        # Set while the dev gate waits for a quiet machine to rerun its load-sensitive step.
+        self.quiet_hold = False
         self.successor_stopped = False
         # Threads start lazily, so a generous cap costs nothing and lets a config reload
         # raise the slot counts without replacing the pool.
@@ -1377,6 +1380,8 @@ class Pipeline:
             self.cap_cache()
             return
         self.refresh_foreign()
+        if self.quiet_hold:
+            return  # the dev gate waits for running jobs to end; start nothing (see job_dev_gate)
         self.reload_config()
         try:
             self.take_inbox()
@@ -3601,6 +3606,21 @@ class Pipeline:
                 # then pass; a false defect ticket costs a whole pipeline pass.
                 self.log(f"full gate failed on {self.base_ref()} at {head[:8]}; running it once more")
                 g = self.run_gate(wt / self.t.project_dir, DEV_GATE_KEY, self.t.dev_gate, self.t.test_timeout)
+            quiet = False
+            if (not g.ok and g.code != proc.TIMEOUT_CODE and self.t.dev_gate_quiet and self.t.dev_gate_quiet_when
+                    and self.t.dev_gate_quiet_when in g.out + g.err):
+                # The retry ran under the same load as the first run, so it can't clear a step that
+                # only fails under load (arpg #1561, #1597). Rerun that step alone on a quiet machine.
+                if not self.wait_quiet(head):
+                    return  # stopping: leave `base` unset, so this head is gated again
+                quiet = True
+                try:
+                    g = proc.run(self.t.dev_gate_quiet, wt / self.t.project_dir, env=self.env(DEV_GATE_KEY),
+                                 timeout=self.t.test_timeout, check=False, shell=True)
+                finally:
+                    self.quiet_hold = False
+                self.log(f"full gate on {self.base_ref()} at {head[:8]}: `{self.t.dev_gate_quiet}` on a quiet "
+                         + ("machine passes" if g.ok else "machine fails too") + "; starting jobs again")
             if g.code == proc.TIMEOUT_CODE:
                 # Stopped at the limit, not failed: no check said so (arpg #832, #842). Keep `base`
                 # unset so the same head is gated again after `dev_gate_minutes`.
@@ -3620,12 +3640,19 @@ class Pipeline:
             else:
                 log = self.git.git("log", "--oneline", "--no-merges", "-40", f"{since}..{head}",
                                    cwd=wt, check=False).out.strip() if since else ""
-                text = (f"`{self.t.dev_gate}` fails on `{self.base_ref()}` at {head[:8]}. The per-PR gate leaves "
-                        "the front's tests out of engine-only changes, so a merged engine change can break them; "
-                        "this catches it. The engine's change is merged work: adapt the front (its tests, "
-                        "scenes, scripts) to it rather than undoing it, unless the engine change is plainly "
-                        "wrong, then say so in `summary`."
-                        + (" " + self.t.dev_gate_note.strip() if self.t.dev_gate_note.strip() else "")
+                if quiet:
+                    why = (f"`{self.t.dev_gate}` fails on `{self.base_ref()}` at {head[:8]} only at its last step, "
+                           f"and `{self.t.dev_gate_quiet}` fails too when rerun with no other job running: a real "
+                           "slowdown, not machine load. Find the commit below that made it slower and fix that; "
+                           "don't raise the budget. The output below is the quiet rerun's.")
+                else:
+                    why = (f"`{self.t.dev_gate}` fails on `{self.base_ref()}` at {head[:8]}. The per-PR gate leaves "
+                           "the front's tests out of engine-only changes, so a merged engine change can break them; "
+                           "this catches it. The engine's change is merged work: adapt the front (its tests, "
+                           "scenes, scripts) to it rather than undoing it, unless the engine change is plainly "
+                           "wrong, then say so in `summary`."
+                           + (" " + self.t.dev_gate_note.strip() if self.t.dev_gate_note.strip() else ""))
+                text = (why
                         + (f"\n\nCommits since it last passed ({since[:8]}):" + fence(log) if log else "")
                         + "\n\nThe gate's output:" + fence(g.tail(5000)))
                 if ds.get("ticket") and self.gh_issue_open(ds["ticket"]):
@@ -3637,7 +3664,7 @@ class Pipeline:
                                          Status.PENDING_IMPLEMENTATION, f"the full gate on {self.base_ref()}")
                     if n is not None:
                         key = f"{TICKET_CHANGE}/{n}"
-                        self.state.task(key)["track"] = "front"
+                        self.state.task(key)["track"] = "engine" if quiet else "front"
                         with self.state.lock:
                             self.state.data["triaged"] = sorted(
                                 set(self.state.data.get("triaged", [])) | {key}, key=key_sort)
@@ -3645,7 +3672,34 @@ class Pipeline:
                         ds["ticket"] = n
             self.dev_gate_path.write_text(json.dumps(ds, indent=1), encoding="utf-8")
         finally:
+            self.quiet_hold = False
             self.git.worktree_remove(wt)
+
+    def other_jobs_running(self) -> int:
+        """Jobs besides the dev gate still running here or in a handed-over dispatcher."""
+        mine = sum(1 for k, j in list(self.jobs.items()) if k != DEV_GATE_KEY and not j.future.done())
+        return mine + len(self.foreign)
+
+    def wait_quiet(self, head: str) -> bool:
+        """Hold new jobs and wait until the dev gate is the only one running, or until
+        `dev_gate_quiet_wait_minutes` pass (then go on beside what still runs). The hold stays on;
+        the caller lifts it. False when the dispatcher is stopping."""
+        self.quiet_hold = True
+        self.log(f"full gate on {self.base_ref()} at {head[:8]} failed at `{self.t.dev_gate_quiet_when}` "
+                 f"twice under load; holding new jobs until {self.other_jobs_running()} running job(s) end, "
+                 f"then running `{self.t.dev_gate_quiet}` alone")
+        deadline = time.time() + self.t.dev_gate_quiet_wait_minutes * 60
+        while self.other_jobs_running():
+            if self.stopping:
+                self.quiet_hold = False
+                self.log("stopping: the quiet rerun of the full gate is left for the next dispatcher")
+                return False
+            if time.time() >= deadline:
+                self.log(f"still {self.other_jobs_running()} job(s) running after "
+                         f"{self.t.dev_gate_quiet_wait_minutes} min; running `{self.t.dev_gate_quiet}` beside them")
+                break
+            time.sleep(QUIET_POLL_SECONDS)
+        return True
 
     def gh_issue_open(self, number: int) -> bool:
         return self.gh.issue(number)["state"].upper() == "OPEN"

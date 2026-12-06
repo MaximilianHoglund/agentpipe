@@ -133,6 +133,15 @@ class Target:
     dev_gate_minutes: int = 60
     # Appended to the dev gate's ticket: the project's own rule for fixing such a failure.
     dev_gate_note: str = ""
+    # A load-sensitive last step (arpg's benchmark, #1561 and #1597: 6x slower beside ~9 cargo jobs,
+    # no slower on a quiet machine). When the dev gate's output after its retry contains
+    # `dev_gate_quiet_when`, the step that failed is that one, every earlier step passed. The
+    # dispatcher then starts nothing new, waits for running jobs to end (up to
+    # `dev_gate_quiet_wait_minutes`), and reruns only `dev_gate_quiet`; its verdict is the gate's.
+    # Empty: off.
+    dev_gate_quiet: str = ""
+    dev_gate_quiet_when: str = ""
+    dev_gate_quiet_wait_minutes: int = 120
     # Paths (fnmatch globs, repo-relative) that don't count when the scheduler keeps tasks
     # touching the same files apart: files nearly every task edits and whose conflicts are
     # additive, such as module lists and decision logs.
@@ -323,6 +332,9 @@ def load(path: Path) -> Config:
             dev_gate=t.get("dev_gate", ""),
             dev_gate_minutes=int(t.get("dev_gate_minutes", 60)),
             dev_gate_note=t.get("dev_gate_note", ""),
+            dev_gate_quiet=t.get("dev_gate_quiet", ""),
+            dev_gate_quiet_when=t.get("dev_gate_quiet_when", ""),
+            dev_gate_quiet_wait_minutes=int(t.get("dev_gate_quiet_wait_minutes", 120)),
             overlap_ignore=list(t.get("overlap_ignore", [])),
             parked=list(t.get("parked", [])),
             priority=list(t.get("priority", [])),
