@@ -127,6 +127,25 @@ def test_parse_output_success_failure_and_limits():
     assert not no_schema.ok  # structured output is required
 
 
+def test_parse_output_keeps_a_report_a_background_task_woke_past():
+    # The agent reports; a background task's notification starts another turn whose second
+    # StructuredOutput call the CLI declines, so the last result has no structured output.
+    out = "\n".join([
+        '{"type":"result","subtype":"success","is_error":false,"result":"first","session_id":"s1",'
+        '"structured_output":{"status":"done"},"permission_denials":[]}',
+        '{"type":"system","subtype":"task_notification","session_id":"s1"}',
+        '{"type":"result","subtype":"success","is_error":false,"result":"declined, stopping",'
+        '"session_id":"s1","permission_denials":[{"tool_name":"Bash","tool_use_id":"t9"}],"total_cost_usd":0.7}',
+    ])
+    r = parse_output(out, "", 0)
+    assert (r.ok, r.structured, r.text, r.cost_usd) == (True, {"status": "done"}, "first", 0.7)
+    assert [d["tool_use_id"] for d in r.denials] == ["t9"]
+    # A later turn that reports again wins.
+    again = parse_output(out + '\n{"type":"result","subtype":"success","is_error":false,"result":"2",'
+                         '"structured_output":{"status":"incomplete"}}', "", 0)
+    assert again.structured == {"status": "incomplete"}
+
+
 def test_parse_output_reads_stream_json_and_its_usage_windows():
     stream = "\n".join([
         '{"type":"system","subtype":"init"}',

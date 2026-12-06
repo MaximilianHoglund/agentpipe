@@ -89,6 +89,7 @@ def parse_output(stdout: str, stderr: str, code: int) -> ClaudeResult:
     result (a timeout, a crash) has none, and is reported from stderr and the exit code.
     """
     data = session = rate = None
+    reported = None  # the last result that carried the structured output
     events = 0
     plain: list[str] = []  # stdout that is not a JSON event: a crash message, usually
     for line in stdout.strip().splitlines():
@@ -109,6 +110,8 @@ def parse_output(stdout: str, stderr: str, code: int) -> ClaudeResult:
         kind = obj.get("type")
         if kind == "result":
             data = obj
+            if obj.get("structured_output") is not None:
+                reported = obj
         elif kind is None and (data is None or data.get("type") != "result"):
             data = obj
         elif kind == "rate_limit_event":
@@ -122,6 +125,14 @@ def parse_output(stdout: str, stderr: str, code: int) -> ClaudeResult:
         if not msg:
             msg = f"exit {code}" + (f": no result after {events} stream events" if events else "")
         return ClaudeResult(False, session, msg, None, bool(LIMIT_RE.search(msg)), rate=rate)
+    if reported is not None and data.get("structured_output") is None:
+        # The agent reported, then a background task it had started (a `cargo test` with
+        # run_in_background) finished and woke the session for another turn. The CLI declines
+        # a second StructuredOutput call, so that turn's result has none (arpg 1349, 1327, 1359,
+        # 1488 on 2026-12-06). The first report stands; denials from both turns are kept.
+        later = list(data.get("permission_denials") or [])
+        data = {**reported, "permission_denials": [*(reported.get("permission_denials") or []), *later],
+                "total_cost_usd": data.get("total_cost_usd") or reported.get("total_cost_usd")}
     text = str(data.get("result", ""))
     is_error = bool(data.get("is_error")) or data.get("subtype") != "success"
     structured = data.get("structured_output")
