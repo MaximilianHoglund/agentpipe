@@ -360,6 +360,7 @@ class Pipeline:
         # Whether `exclusive` work holds everything else back; assumed until a schedule has looked.
         self.exclusive_on = bool(target.exclusive)
         self.released_tags: set[str] | None = None  # origin's tags, as the last release check read them
+        self.milestone_open_tickets: set[int] = set()  # the next milestone's tickets still open, likewise
         self.exclusive_state: tuple | None = None  # what was last logged about the hold
         # Set while the dev gate waits for a quiet machine to rerun its load-sensitive step.
         self.quiet_hold = False
@@ -3719,12 +3720,16 @@ class Pipeline:
         """
         if refresh or self.released_tags is None:
             self.released_tags = self.git.remote_tags()
-        m = milestones.next_due(self.t.milestones, self.released_tags, self.base_wt)
+            nxt = milestones.next_open(self.t.milestones, self.released_tags)
+            self.milestone_open_tickets = {n for n in (nxt.tickets if nxt else []) if self.gh_issue_open(n)}
+        m = milestones.next_due(self.t.milestones, self.released_tags, self.base_wt,
+                                self.milestone_open_tickets)
         if m is None:
             return
-        cut = self.git.git("log", "-1", "--format=%H", self.base_ref(), "--",
-                           *milestones.task_paths(m)).out.strip()
         head = self.git.git("rev-parse", self.base_ref()).out.strip()
+        # Tickets merge after the last task was ticked, so a milestone with tickets is cut at head.
+        cut = head if m.tickets else self.git.git("log", "-1", "--format=%H", self.base_ref(), "--",
+                                                  *milestones.task_paths(m)).out.strip()
         rs = self.release_state(m)
         if not self.t.cut_releases:
             if rs.get("left_for") != cut:

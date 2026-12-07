@@ -193,6 +193,36 @@ def test_a_milestone_does_not_wait_for_deferred_tasks(tmp_path: Path):
     assert milestones.play_tags([m]) == {}  # deferred tasks don't wait for the release
 
 
+def test_a_milestone_waits_for_its_open_tickets(tmp_path: Path):
+    write(tmp_path, "openspec/changes/a/tasks.md", "- [x] 1.1 x\n")
+    m = Milestone("play-1", "Playtest", ["a"], tickets=[7, 9])
+    assert milestones.next_due([m], set(), tmp_path, {9}) is None
+    assert milestones.next_due([m], set(), tmp_path, {3}) is m  # another milestone's ticket
+    assert milestones.next_due([m], set(), tmp_path) is m
+
+
+def test_tickets_load_from_the_config(tmp_path: Path):
+    from agentpipe.config import load
+    cfg = tmp_path / "p.toml"
+    cfg.write_text('[agents.planner]\nmodel="m"\n[agents.implementer]\nmodel="m"\n[agents.reviewer]\nmodel="m"\n'
+                   '[targets.x]\nrepo_root="."\ngithub_repo="o/r"\ntest="t"\nbase="dev"\nrelease_branch="main"\n'
+                   '[[targets.x.milestones]]\ntag="m1"\nchanges=["a"]\ntickets=[12, 34]\n', encoding="utf-8")
+    assert load(cfg).targets["x"].milestones[0].tickets == [12, 34]
+
+
+def test_a_milestone_with_tickets_waits_for_them_and_is_cut_at_dev_head(repo):
+    tmp_path, work, origin, cut = repo
+    p, gh = make(tmp_path, work)
+    n = gh.add("a fix the playtest needs", Status.PENDING_IMPLEMENTATION)
+    p.t.milestones[0].tickets = [n]
+    assert not release(p)  # its ticket is open
+    gh.issues[n]["state"] = "CLOSED"
+    assert release(p)
+    git(work, "fetch", "-q", "origin", "--tags")
+    # The ticket merged after the last tick, so the release takes dev's head, not the tick commit.
+    assert "later.txt" in git(work, "ls-tree", "-r", "--name-only", "origin/main")
+
+
 def test_schedule_starts_a_due_release_without_waiting_for_a_sync(repo):
     # Max, 2026-11-10: step-1 waited ~13 min because only a sync's check could start it.
     tmp_path, work, origin, cut = repo

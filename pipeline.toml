@@ -205,14 +205,19 @@ release_branch = "main"
 # party size that the work behind it builds on. The rest moved from `exclusive` to `priority`,
 # so it ranks first once #1190 merges; hand-filed tickets stay picked up because they are named.
 # Put them back in `exclusive` and drop #1190 once it merges.
-priority = ["ticket/1190", "ticket/1150", "engine-split", "mmo-first-playable", "mmo-casting",
+# Max, 2026-12-08: the tickets the MMO casting playtest release waits for (its milestone below).
+priority = ["ticket/1592", "ticket/1584", "ticket/1548", "ticket/645",
+            "ticket/1190", "ticket/1150", "engine-split", "mmo-first-playable", "mmo-casting",
             "ticket/1192", "ticket/1193", "ticket/1194", "ticket/1195", "ticket/1198"]
 exclusive = ["ticket/1190"]
 # Each release carries the playable build. project-foundation 4.1 (in step 1) adds the script,
 # so it exists by the first release.
-release_build = "pwsh -NoProfile -File scripts/export.ps1"
+# Both games since 2026-12-08 (the MMO playtest release). Each export folder gets its own copy of
+# the same bridge DLL; the release carries one, since GitHub asset names must be unique.
+release_build = '''pwsh -NoProfile -Command "& ./scripts/export.ps1; if ($LASTEXITCODE) { exit $LASTEXITCODE }; & ./scripts/export.ps1 -Game mmo; exit $LASTEXITCODE"'''
 release_assets = ["dist/windows/arpg-manager.exe", "dist/windows/arpg-manager.pck",
-                  "dist/windows/arpg_bridge.dll"]
+                  "dist/windows/arpg_bridge.dll",
+                  "dist/windows-mmo/mmo-manager.exe", "dist/windows-mmo/mmo-manager.pck"]
 changes = "*"
 project_dir = "."
 # Gate, first match wins: scripts/check.ps1 once project-foundation 3.3 adds it (Rust and
@@ -315,6 +320,18 @@ play = ["run-viewer-and-reports/4.2"]
 tag = "step-2-gear"
 title = "Step 2: Gear"
 changes = ["items-and-equipment", "loot-filter", "save-system"]
+
+# Max, 2026-12-08: a playable MMO build for the casting playtest, ahead of Step 3 (milestones are
+# cut in order). It answers the 11-18 playtest's open questions, a wipe's cause in the run log and
+# the casting model, on a dungeon a plan can beat: #1592 (Drowned Lock retune after bosses walk into
+# reach; the first wing's reference plan failed 60 of 60), #1584 (Ondrel's lash reach), #1548 (a
+# pinned run the viewer and run log show an interrupt in), #645 (the viewer draws evaded attacks;
+# MMO characters evade). behaviour-modes comes in a later playtest, of planning itself.
+[[targets.arpg.milestones]]
+tag = "mmo-casting-playtest"
+title = "MMO: casting playtest"
+changes = ["mmo-casting"]
+tickets = [1592, 1584, 1548, 645]
 
 [[targets.arpg.milestones]]
 tag = "step-3-skills"

@@ -23,17 +23,22 @@ def change_done(checkout: Path, change: str, skip: frozenset[str] | set[str] = f
     return archive.is_dir() and any(p.name.endswith("-" + change) for p in archive.iterdir())
 
 
-def next_due(milestones: list[Milestone], released: set[str], checkout: Path) -> Milestone | None:
+def next_open(milestones: list[Milestone], released: set[str]) -> Milestone | None:
+    """The first unreleased milestone, complete or not."""
+    return next((m for m in milestones if m.tag not in released), None)
+
+
+def next_due(milestones: list[Milestone], released: set[str], checkout: Path,
+             open_tickets: set[int] | frozenset[int] = frozenset()) -> Milestone | None:
     """The first unreleased milestone, if it is complete. Milestones are cut strictly in order.
 
     A milestone's own play tasks don't count, since they need the release to exist, and neither
-    do its deferred tasks."""
-    for m in milestones:
-        if m.tag in released:
-            continue
-        skip = set(m.play) | set(m.deferred)
-        return m if all(change_done(checkout, c, skip) for c in m.changes) else None
-    return None
+    do its deferred tasks. Its tickets count while any is in ``open_tickets``."""
+    m = next_open(milestones, released)
+    if m is None or any(n in open_tickets for n in m.tickets):
+        return None
+    skip = set(m.play) | set(m.deferred)
+    return m if all(change_done(checkout, c, skip) for c in m.changes) else None
 
 
 def play_tags(milestones: list[Milestone]) -> dict[str, str]:

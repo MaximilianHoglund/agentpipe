@@ -43,6 +43,9 @@ class Milestone:
     # Task keys the release doesn't wait for, with no other effect: they still run whenever they
     # can (e.g. tasks that need a machine that is unavailable).
     deferred: list[str] = field(default_factory=list)
+    # Issue numbers (tickets) that must be closed too. A milestone with tickets is cut from the
+    # base branch head, since the commit that ticked its last task may predate their merges.
+    tickets: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -318,7 +321,8 @@ def load(path: Path) -> Config:
             release_branch=t.get("release_branch", ""),
             cut_releases=bool(t.get("cut_releases", True)),
             milestones=[Milestone(m["tag"], m.get("title", m["tag"]), list(m["changes"]),
-                                  list(m.get("play", [])), list(m.get("deferred", [])))
+                                  list(m.get("play", [])), list(m.get("deferred", [])),
+                                  [int(n) for n in m.get("tickets", [])])
                         for m in t.get("milestones", [])],
             release_build=t.get("release_build", ""),
             release_test=t.get("release_test", ""),
