@@ -206,7 +206,7 @@ release_branch = "main"
 # so it ranks first once #1190 merges; hand-filed tickets stay picked up because they are named.
 # Put them back in `exclusive` and drop #1190 once it merges.
 # Max, 2026-12-08: the tickets the MMO casting playtest release waits for (its milestone below).
-priority = ["ticket/1592", "ticket/1584", "ticket/1548", "ticket/645",
+priority = ["ticket/1592", "ticket/1584", "ticket/1548", "ticket/645", "mmo-waypoints", "mmo-first-raid",
             "ticket/1190", "ticket/1150", "engine-split", "mmo-first-playable", "mmo-casting",
             "ticket/1192", "ticket/1193", "ticket/1194", "ticket/1195", "ticket/1198"]
 exclusive = ["ticket/1190"]
@@ -327,10 +327,13 @@ changes = ["items-and-equipment", "loot-filter", "save-system"]
 # reach; the first wing's reference plan failed 60 of 60), #1584 (Ondrel's lash reach), #1548 (a
 # pinned run the viewer and run log show an interrupt in), #645 (the viewer draws evaded attacks;
 # MMO characters evade). behaviour-modes comes in a later playtest, of planning itself.
+# Max, 2026-12-08 (later): one dungeon with fixed packs and a planned route, and one raid boss, so
+# mmo-waypoints (routes, forming up, a deliberate pull) and mmo-first-raid (8 characters, the
+# Deepwarden) joined it, and it was renamed before any release from mmo-casting-playtest.
 [[targets.arpg.milestones]]
-tag = "mmo-casting-playtest"
-title = "MMO: casting playtest"
-changes = ["mmo-casting"]
+tag = "mmo-dungeon-raid-playtest"
+title = "MMO: dungeon and raid playtest"
+changes = ["mmo-casting", "mmo-waypoints", "mmo-first-raid"]
 tickets = [1592, 1584, 1548, 645]
 
 [[targets.arpg.milestones]]
