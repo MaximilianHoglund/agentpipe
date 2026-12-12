@@ -131,6 +131,16 @@ def fence(text: str) -> str:
     return "\n\n```\n" + text + "\n```"
 
 
+def gate_last_line(g: proc.Result) -> str:
+    """The gate's verdict line for the log: the last line of stderr, where arpg's check script
+    writes `check failed: <step>`, else of stdout."""
+    for stream in (g.err, g.out):
+        lines = [ln.strip() for ln in stream.splitlines() if ln.strip()]
+        if lines:
+            return lines[-1][:200]
+    return f"exit code {g.code}, no output"
+
+
 @dataclass
 class Job:
     kind: str
@@ -3579,6 +3589,13 @@ class Pipeline:
         """Its own file, not state.json: a handed-over dispatcher writes only its own tasks there."""
         return self.t.work_dir / "dev_gate.json"
 
+    def save_gate_output(self, name: str, g: proc.Result) -> Path:
+        """Write a gate run's whole output to logs/<name>.txt, stdout then stderr."""
+        self.logs.mkdir(parents=True, exist_ok=True)
+        path = self.logs / f"{name}.txt"
+        path.write_text(f"exit code {g.code}\n\n--- stdout\n{g.out}\n\n--- stderr\n{g.err}\n", encoding="utf-8")
+        return path
+
     def dev_gate_state(self) -> dict:
         try:
             return json.loads(self.dev_gate_path.read_text(encoding="utf-8"))
@@ -3604,8 +3621,12 @@ class Pipeline:
             g = self.run_gate(wt / self.t.project_dir, DEV_GATE_KEY, self.t.dev_gate, self.t.test_timeout)
             if not g.ok:
                 # Load-sensitive checks (a benchmark on a busy machine, arpg #1459) fail once and
-                # then pass; a false defect ticket costs a whole pipeline pass.
-                self.log(f"full gate failed on {self.base_ref()} at {head[:8]}; running it once more")
+                # then pass; a false defect ticket costs a whole pipeline pass. The retry replaces
+                # `g`, so keep this run's output: a pass on the retry would otherwise hide which
+                # step is flaky.
+                saved = self.save_gate_output(f"dev-gate-{head[:8]}-first", g)
+                self.log(f"full gate failed on {self.base_ref()} at {head[:8]} ({gate_last_line(g)}; "
+                         f"output in logs/{saved.name}); running it once more")
                 g = self.run_gate(wt / self.t.project_dir, DEV_GATE_KEY, self.t.dev_gate, self.t.test_timeout)
             quiet = False
             if (not g.ok and g.code != proc.TIMEOUT_CODE and self.t.dev_gate_quiet and self.t.dev_gate_quiet_when

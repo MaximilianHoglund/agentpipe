@@ -1849,6 +1849,24 @@ def test_a_dev_gate_that_fails_once_then_passes_files_nothing(pl):
     assert json.loads(p.dev_gate_path.read_text())["last_ok"] == "base1"
 
 
+def test_a_dev_gate_retry_keeps_the_first_failures_output(pl):
+    p, gh = pl
+    p.t.dev_gate = "check -Full"
+    p.git = _DevGit()
+    lines = []
+    p._log = lines.append
+    p.dev_gate_path.parent.mkdir(parents=True, exist_ok=True)
+    p.dev_gate_path.write_text('{"last_ok": "base0"}')
+    first = proc_mod.Result(1, "viewer case failed", "Compiling bridge\ncheck failed: tests (exited with code 1)\n")
+    results = iter([first, proc_mod.Result(0, "", "")])
+    p.run_gate = lambda cwd, slot, cmd, timeout: next(results)
+    p.job_dev_gate("base1234567")
+    saved = p.logs / "dev-gate-base1234-first.txt"
+    assert "viewer case failed" in saved.read_text() and "Compiling bridge" in saved.read_text()
+    retry = next(ln for ln in lines if "running it once more" in ln)
+    assert "check failed: tests (exited with code 1)" in retry and saved.name in retry
+
+
 class _Fut:
     def __init__(self, done=False):
         self.is_done = done
