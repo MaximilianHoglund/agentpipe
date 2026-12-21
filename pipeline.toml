@@ -340,10 +340,27 @@ changes = ["balance-and-content"]
 # one list, stop its dispatcher, and add it to the other. Top-level claude_bin, gh_bin and
 # work_root, and any target key under [machines.<name>.target.<target>], are overridden.
 
+# Browser music quiz for Vocaloid songs (Max, 2026-12-21). Python catalog builder plus a static
+# JS page; the gate runs pytest and node:test. Task 2.16 (the real catalog build) needs network
+# and YOUTUBE_API_KEY, a Windows user environment variable on the desktop that agents inherit;
+# "(needs Max)" tasks (5.2-5.5: play in Chrome, the playtest session) are planned as non-autonomous.
+[targets.vocaloid]
+repo_root = "E:/Source/vocaloid-quiz"
+github_repo = "MaximilianHoglund/VocaGuesser"
+changes = ["vocaloid-music-quiz"]
+project_dir = "."
+test = "uv run python scripts/check.py"
+context = ["DECISIONS.md"]
+preflight = ["uv --version", "node --version"]
+preflight_gate = true
+# Worktrees are on E:, uv's cache on C:, so hardlinks always fail; copy without the warning.
+env = { UV_LINK_MODE = "copy" }
+
 [machines.desktop]
 hostnames = ["Amiariel"]
 # arpg ran here 11-25 to 11-26 and 11-28 to 11-29; on the laptop again from 2026-11-29 (Max).
-targets = []
+# vocaloid runs here from 2026-12-21 (Max).
+targets = ["vocaloid"]
 
 # The laptop runs agentpipe inside WSL2 Ubuntu-24.04: Smart App Control blocks unsigned
 # native binaries (rustc), so Windows-side builds don't work there. 12 threads, 12 GB for WSL.
