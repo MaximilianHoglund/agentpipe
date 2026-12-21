@@ -59,15 +59,18 @@ def start(target: str, work_dir: Path, config: Path, handed_over: bool = False) 
     if handed_over:
         cmd.append("--handed-over")
     cwd = Path(__file__).resolve().parent.parent
+    # Its output goes to a file, which Windows Python would write in cp1252 and fail on
+    # non-ASCII task text; the CLI reconfigures too, this covers anything before that.
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8:backslashreplace"}
     if os.name != "nt":
-        return subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=subprocess.STDOUT,
+        return subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=subprocess.STDOUT, env=env,
                                 stdin=subprocess.DEVNULL, start_new_session=True).pid
     base = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     # Break away from the launcher's job object (a terminal or tool runner may kill its
     # job on exit); not every job allows it, so fall back.
     for flags in (base | subprocess.CREATE_BREAKAWAY_FROM_JOB, base):
         try:
-            return subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=subprocess.STDOUT,
+            return subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=subprocess.STDOUT, env=env,
                                     stdin=subprocess.DEVNULL, creationflags=flags).pid
         except OSError:
             continue

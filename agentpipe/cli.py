@@ -17,7 +17,21 @@ from agentpipe.tasks import fingerprint
 DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "pipeline.toml"
 
 
+def utf8_streams() -> None:
+    """Write stdout and stderr as UTF-8, escaping what a stream still can't take.
+
+    Redirected output on Windows defaults to the ANSI code page (cp1252), so a log line with
+    task text such as 千本桜 raised UnicodeEncodeError and failed every dispatcher tick
+    (vocaloid, 2026-12-21)."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, ValueError, OSError):
+            pass  # not a TextIOWrapper (a test capture, a closed stream): leave it
+
+
 def main(argv: list[str] | None = None) -> int:
+    utf8_streams()
     ap = argparse.ArgumentParser(prog="agentpipe", description=__doc__)
     ap.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     sub = ap.add_subparsers(dest="cmd", required=True)
