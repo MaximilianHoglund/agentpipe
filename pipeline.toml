@@ -254,8 +254,8 @@ cache_abort_gb = 250
 # Max, 2026-11-07: technical tickets shouldn't wait for him; triage approves them.
 auto_approve = true
 # Max, 2026-12-05: content tuning waits until the core game systems are in place. #1525
-# (Crusader first-wing retune) parked.
-parked = [1525]
+# (Crusader first-wing retune) parked. #1784 (ranged pairs, same retune) parked 2026-12-22.
+parked = [1525, 1784]
 # The gate checks rustfmt, so dev stays formatted: after keeping both sides of an additive
 # conflict, fmt re-sorts the appended `mod`/`use` lines.
 format = "cargo fmt --all"
