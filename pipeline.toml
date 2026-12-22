@@ -356,9 +356,9 @@ preflight_gate = true
 # Worktrees are on E:, uv's cache on C:, so hardlinks always fail; copy without the warning.
 env = { UV_LINK_MODE = "copy" }
 # Single track (Max, 2026-12-21): usage is a tenth of what it was, and 4+2 hit the 5-hour limit
-# within 20 minutes of the first start.
-max_implementers = 1
-max_reviewers = 1
+# within 20 minutes of the first start. 1+1 -> 2+2 on 2026-12-22 (Max): usage allowance doubled.
+max_implementers = 2
+max_reviewers = 2
 
 [machines.desktop]
 hostnames = ["Amiariel"]
