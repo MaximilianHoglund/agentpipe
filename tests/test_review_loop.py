@@ -289,6 +289,41 @@ def test_an_error_that_keeps_coming_is_said_again_after_half_an_hour_with_how_lo
     assert "tick works again" in lines[3] and not p.errors
 
 
+def test_a_windows_shutdown_is_one_line_without_a_traceback(pl):
+    # 2026-12-23: gh exits 0xC000026B while Windows logs off; the tick and the count thread share the line.
+    p, gh = pl
+    p.cfg.poll_seconds = 0
+    lines, ticks, calls = [], [], []
+    p._log = lines.append
+
+    def ending(*args):
+        raise proc_mod.CommandError(["gh", *args], proc_mod.Result(3221226091, "", ""))
+
+    class Done:
+        def wait(self, _):
+            calls.append(1)
+            return len(calls) > 2
+
+    listing, p.gh.list_issues = p.gh.list_issues, lambda **_: ending("issue", "list")
+    p.refresh_awaiting_forever(Done())
+    p.gh.list_issues = listing
+
+    def tick():
+        ticks.append(1)
+        if len(ticks) < 3:
+            ending("pr", "list")
+        if len(ticks) == 3:
+            return
+        p.stop_file.write_text("", encoding="utf-8")
+
+    p.tick = tick
+    p.run_forever()
+    said = [l for l in lines if "Windows is logging off or shutting down" in l]
+    assert len(said) == 1 and "\n" not in said[0]
+    assert not any("Traceback" in l or "tick failed" in l or "could not refresh" in l for l in lines)
+    assert any("session works again" in l for l in lines)
+
+
 def test_the_loop_survives_any_error_in_a_tick_and_ctrl_c_still_stops_it(pl):
     p, gh = pl
     p.cfg.poll_seconds = 0

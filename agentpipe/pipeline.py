@@ -1446,13 +1446,19 @@ class Pipeline:
     def note_error(self, step: str, e: BaseException, what: str) -> None:
         """Log a loop step's error once, with its traceback, and again only when the message
         changes. One that keeps coming is said again every half hour, with how long it has
-        lasted, so a night of the same failure is a few lines and still plain to see."""
+        lasted, so a night of the same failure is a few lines and still plain to see.
+
+        A command that failed because Windows is logging off or shutting down gets one line with
+        no traceback, shared by all steps (2026-12-23: a normal shutdown read like a crash)."""
         msg, now = f"{type(e).__name__}: {e}", time.time()
+        ending = proc.session_ending(e)
+        if ending:
+            step, what, msg = "session", "can't start programs", "Windows is logging off or shutting down"
         seen = self.errors.get(step)
         if not seen or seen["msg"] != msg:
             self.errors[step] = {"msg": msg, "since": now, "logged": now, "count": 1}
-            tb = "".join(traceback.format_exception(e)).rstrip()
-            self.log(f"{what}: {msg[-500:]}\n{tb}")
+            tb = "" if ending else "\n" + "".join(traceback.format_exception(e)).rstrip()
+            self.log(f"{what}: {msg[-500:]}{tb}")
             return
         seen["count"] += 1
         if now - seen["logged"] >= self.ERROR_REMINDER_SECONDS:
@@ -2035,7 +2041,9 @@ class Pipeline:
                 self.record_awaiting(self.gh.list_issues(state="open"))
                 failed = False
             except Exception as e:  # a GitHub hiccup must not end the thread
-                if not failed:
+                if proc.session_ending(e):
+                    self.note_error("awaiting", e, "")
+                elif not failed:
                     self.log(f"could not refresh the waiting-on-you count: {str(e)[-200:]}")
                 failed = True
 
@@ -2291,6 +2299,7 @@ class Pipeline:
                         self.note_error("tick", e, "tick failed, trying again next tick; running jobs go on")
                 else:
                     self.note_ok("tick")
+                    self.note_ok("session")  # the logoff was cancelled
                 if self.handing_off:
                     self.update_handoff()
                 if (once or self.stopping) and not self.jobs:

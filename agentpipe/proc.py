@@ -13,6 +13,10 @@ from pathlib import Path
 
 TIMEOUT_CODE = 124
 
+# STATUS_DLL_INIT_FAILED_LOGOFF: Windows is ending the session (logoff or shutdown), and refuses
+# to start new programs in it.
+SESSION_ENDING_CODE = 0xC000026B
+
 # Set by the disk guard's abort (diskguard.Guard.abort): from then on a job thread that tries to
 # start a command blocks until the process exits, so none acts on a killed command's result.
 FROZEN = threading.Event()
@@ -49,6 +53,11 @@ class CommandError(RuntimeError):
     def __init__(self, cmd, result: Result):
         super().__init__(f"{' '.join(map(str, cmd))} exited {result.code}: {result.tail(2000)}")
         self.result = result
+
+
+def session_ending(e: BaseException) -> bool:
+    """True when a command failed only because Windows is logging off or shutting down."""
+    return isinstance(e, CommandError) and e.result.code == SESSION_ENDING_CODE
 
 
 def resolve(cmd, env, shell: bool):
