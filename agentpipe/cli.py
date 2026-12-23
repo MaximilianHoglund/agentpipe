@@ -7,7 +7,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-from agentpipe import config as config_mod
+from agentpipe import config as config_mod, proc
 from agentpipe.deps import Plan, key_sort
 from agentpipe.github import DryRunGitHub
 from agentpipe.pipeline import Pipeline
@@ -287,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "run":
+        proc.no_error_dialogs()
         overrides = {k: v for k, v in (("max_implementers", args.implementers),
                                        ("max_reviewers", args.reviewers)) if v is not None}
         pl = Pipeline(cfg, target)

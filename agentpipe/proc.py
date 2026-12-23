@@ -22,6 +22,19 @@ SESSION_ENDING_CODE = 0xC000026B
 FROZEN = threading.Event()
 
 
+def no_error_dialogs() -> None:
+    """Make Windows fail a bad program start, a missing disk or a crash instead of opening a dialog,
+    in this process and everything it starts (children inherit the error mode).
+
+    Nobody is there to click it: on 2026-12-23 a vocaloid test's fake `py.exe` opened "Unsupported
+    16-Bit Application" from pwsh, and the gate hung on it until the test's timeout, twice."""
+    if os.name == "nt":
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX, on top of the flags already set.
+        kernel32.SetErrorMode(kernel32.GetErrorMode() | 0x0001 | 0x0002)
+
+
 def _wait_if_frozen() -> None:
     if FROZEN.is_set():
         threading.Event().wait()
